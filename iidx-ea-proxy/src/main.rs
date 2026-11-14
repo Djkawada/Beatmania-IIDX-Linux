@@ -26,15 +26,21 @@ fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 }
 
 fn replace_subslice(data: &mut Vec<u8>, from: &[u8], to: &[u8]) {
+    if from.is_empty() || data.len() < from.len() {
+        return;
+    }
+    let mut out = Vec::with_capacity(data.len());
     let mut i = 0;
-    while i + from.len() <= data.len() {
-        if &data[i..i + from.len()] == from {
-            data.splice(i..i + from.len(), to.iter().cloned());
-            i += to.len();
+    while i < data.len() {
+        if i + from.len() <= data.len() && &data[i..i + from.len()] == from {
+            out.extend_from_slice(to);
+            i += from.len();
         } else {
+            out.push(data[i]);
             i += 1;
         }
     }
+    *data = out;
 }
 
 fn handle_client(mut client_stream: TcpStream, target_port: u16, listen_port: u16) {
@@ -75,8 +81,14 @@ fn handle_client(mut client_stream: TcpStream, target_port: u16, listen_port: u1
                             }
                         }
                     }
-                    let current_body_len = req_buffer.len() - (pos + 4);
-                    if !has_content_len || current_body_len >= content_len {
+                    let header_lower = header_str.to_lowercase();
+                    let is_chunked = header_lower.contains("transfer-encoding:") && header_lower.contains("chunked");
+                    let current_body = &req_buffer[pos + 4..];
+                    if is_chunked {
+                        if current_body.ends_with(b"0\r\n\r\n") {
+                            break;
+                        }
+                    } else if !has_content_len || current_body.len() >= content_len {
                         break;
                     }
                 }
@@ -115,7 +127,7 @@ fn handle_client(mut client_stream: TcpStream, target_port: u16, listen_port: u1
         if i == 0 {
             new_request_headers.push(line.to_string());
         } else if line_lower.starts_with("host:") {
-            new_request_headers.push(format!("Host: 127.0.0.1:{}", listen_port));
+            new_request_headers.push(format!("Host: 127.0.0.1:{}", target_port));
         } else if line_lower.starts_with("x-compress:") {
             new_request_headers.push("X-Compress: none".to_string());
         } else if line_lower.starts_with("accept-encoding:") {

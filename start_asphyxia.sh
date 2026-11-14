@@ -12,6 +12,11 @@ ASPHYXIA_PORT=$(jq -r '.asphyxia_port // 8083' "$CONFIG_FILE")
 
 PROXY_BIN="$SCRIPT_DIR/iidx-ea-proxy/target/release/iidx-ea-proxy"
 PROXY_PORT=8083
+if [ "$ASPHYXIA_PORT" = "$PROXY_PORT" ]; then
+    ASPHYXIA_PORT=8084
+fi
+ASPHYXIA_PID=""
+PROXY_PID=""
 
 if [ -z "$WINE_BIN" ] || [ "$WINE_BIN" = "null" ] || [ ! -f "$WINE_BIN" ]; then
     WINE_BIN="wine"

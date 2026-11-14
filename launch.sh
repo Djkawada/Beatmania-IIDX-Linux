@@ -1,4 +1,5 @@
 #!/bin/bash
+set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG_FILE="$SCRIPT_DIR/config.json"
@@ -59,30 +60,36 @@ if [ ! -f "$SOUND_BRIDGE_BIN" ]; then
     cd "$SCRIPT_DIR"
 fi
 
+SOUND_BRIDGE_PID=""
+ASPHYXIA_PID=""
+
 # Step 2: Start Rust Sound Bridge
 if ! pgrep -f "iidx-sound-bridge" >/dev/null 2>&1; then
     echo -e "${GREEN}[+] Starting Rust Audio Latency & Rate Bridge (${SAMPLE_RATE}Hz)...${NC}"
     setsid "$SOUND_BRIDGE_BIN" --rate "$SAMPLE_RATE" --buffer "$BUFFER_QUANTUM" > "$SCRIPT_DIR/sound_bridge.log" 2>&1 &
     SOUND_BRIDGE_PID=$!
-    disown $SOUND_BRIDGE_PID 2>/dev/null || true
+    disown "$SOUND_BRIDGE_PID" 2>/dev/null || true
     sleep 1
 fi
 
 cleanup() {
     echo -e "\n${YELLOW}[*] Session ended. Cleaning up background services...${NC}"
-    if [ -n "$SOUND_BRIDGE_PID" ] && kill -0 $SOUND_BRIDGE_PID 2>/dev/null; then
-        kill -SIGINT $SOUND_BRIDGE_PID 2>/dev/null || true
+    if [ -n "$SOUND_BRIDGE_PID" ] && kill -0 "$SOUND_BRIDGE_PID" 2>/dev/null; then
+        kill -SIGINT "$SOUND_BRIDGE_PID" 2>/dev/null || true
+    fi
+    if [ -n "$ASPHYXIA_PID" ] && kill -0 "$ASPHYXIA_PID" 2>/dev/null; then
+        kill -SIGTERM "$ASPHYXIA_PID" 2>/dev/null || true
     fi
     pw-metadata -n settings 0 clock.force-rate 0 2>/dev/null || true
+    pw-metadata -n settings 0 clock.force-quantum 0 2>/dev/null || true
     echo -e "${GREEN}[+] Cleanup complete.${NC}"
 }
 trap cleanup INT TERM EXIT
 
-# Step 3: Start Asphyxia Core directly on port 8083
+# Step 3: Start Asphyxia Core directly on configured port
 pkill -f "iidx-ea-proxy" 2>/dev/null || true
 pkill -f "asphyxia-core" 2>/dev/null || true
 sleep 0.5
-ASPHYXIA_PORT=8083
 chmod +x "$GAME_DIR/asphyxia-core" 2>/dev/null || true
 
 if ! curl -s "http://127.0.0.1:$ASPHYXIA_PORT/" >/dev/null 2>&1; then
@@ -109,25 +116,25 @@ fi
 echo -e "${GREEN}[+] Asphyxia Core active on http://127.0.0.1:$ASPHYXIA_PORT.${NC}"
 
 # Step 4: Launch Beatmania IIDX
-WINDOW_FLAG=""
+WINDOW_FLAGS=()
 if [ "$WINDOWED" = "true" ]; then
-    WINDOW_FLAG="-w"
+    WINDOW_FLAGS+=("-w")
 fi
 
-SOUND_FLAG="-wasapishared -lowlatencysharedaudio"
+SOUND_FLAGS=("-wasapishared" "-lowlatencysharedaudio")
 if [ "$WASAPI_MODE" = "exclusive" ]; then
-    SOUND_FLAG="-wasapiexclusive"
+    SOUND_FLAGS=("-wasapiexclusive")
 fi
 
 DEVICE_TYPE=$(jq -r '.sound.device_type // "wasapi"' "$CONFIG_FILE")
 
-cd "$GAME_DIR"
+cd "$GAME_DIR" || exit 1
 if [ "$DEVICE_TYPE" = "asio" ]; then
     echo -e "${GREEN}[+] Launching Beatmania IIDX with WineASIO + pw-jack (< 2ms Keysound Latency)...${NC}"
     pw-jack mangohud "$WINE_BIN" "$SPICE_EXE" \
         -cmdoverride \
         -url "$NETWORK_URL" \
-        $WINDOW_FLAG \
+        "${WINDOW_FLAGS[@]}" \
         -iidx \
         -nolauncher \
         -norelaunch \
@@ -140,14 +147,22 @@ else
     mangohud "$WINE_BIN" "$SPICE_EXE" \
         -cmdoverride \
         -url "$NETWORK_URL" \
-        $WINDOW_FLAG \
+        "${WINDOW_FLAGS[@]}" \
         -iidx \
         -nolauncher \
         -norelaunch \
         -noadmin \
         -icmphook \
         -iidxsounddevice wasapi \
-        $SOUND_FLAG
+        "${SOUND_FLAGS[@]}"
 fi
+
+# spice64.exe may relaunch itself (e.g. administrator privilege wrapper), causing the initial Wine
+# process to exit immediately while the real game process keeps running. Wait for all spice64.exe
+# processes to exit before tearing down Asphyxia and the PipeWire Sound Bridge.
+sleep 2
+while pgrep -f "$SPICE_EXE" >/dev/null 2>&1; do
+    sleep 1
+done
 
 echo -e "${YELLOW}[*] Game closed naturally.${NC}"

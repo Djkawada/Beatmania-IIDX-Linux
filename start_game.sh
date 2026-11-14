@@ -12,7 +12,9 @@ CARD_ID=$(jq -r '.card_id' "$CONFIG_FILE")
 NETWORK_URL=$(jq -r '.network_url' "$CONFIG_FILE")
 
 WINDOWED=$(jq -r '.display.windowed' "$CONFIG_FILE")
-WASAPI_MODE=$(jq -r '.sound.wasapi_mode' "$CONFIG_FILE")
+WASAPI_MODE=$(jq -r '.sound.wasapi_mode // "shared"' "$CONFIG_FILE")
+PW_LATENCY=$(jq -r '.sound.pipewire_latency // "128/48000"' "$CONFIG_FILE")
+SAMPLE_RATE=$(jq -r '.sound.sample_rate // 48000' "$CONFIG_FILE")
 
 if [ -z "$WINE_BIN" ] || [ "$WINE_BIN" = "null" ] || [ ! -f "$WINE_BIN" ]; then
     WINE_BIN="wine"

@@ -53,10 +53,10 @@ for bin in "${WINE_BINS[@]}"; do
 done
 
 if [ -d "/usr/lib/wine/x86_64-unix" ]; then
-    for lib in /usr/lib/wine/x86_64-unix/wine /usr/lib/wine/x86_64-unix/wine-preloader /usr/lib/wine/x86_64-unix/ws2_32.so; do
-        if [ -f "$lib" ]; then
-            echo -e "    -> Setting cap_net_raw on $lib"
-            sudo setcap cap_net_raw+epi "$lib" 2>/dev/null || true
+    for bin in /usr/lib/wine/x86_64-unix/wine /usr/lib/wine/x86_64-unix/wine-preloader; do
+        if [ -f "$bin" ]; then
+            echo -e "    -> Setting cap_net_raw on $bin"
+            sudo setcap cap_net_raw+epi "$bin" 2>/dev/null || true
         fi
     done
 fi
