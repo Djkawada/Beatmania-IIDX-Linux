@@ -6,7 +6,7 @@
   "wine_binary": "/usr/bin/wine",
   "card_id": "E004010000000000",
   "network_url": "http://127.0.0.1:8083/",
-  "asphyxia_port": 8084,
+  "asphyxia_port": 8083,
   "sound": {
     "device_type": "wasapi",
     "wasapi_mode": "shared",
