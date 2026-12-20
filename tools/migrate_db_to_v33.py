@@ -13,6 +13,7 @@ import json
 import shutil
 import random
 import string
+import tempfile
 
 def gen_id():
     return "".join(random.choices(string.ascii_letters + string.digits, k=16))
@@ -27,15 +28,17 @@ def migrate_db(db_path, src_version=30, target_version=33):
         shutil.copyfile(db_path, backup_path)
         print(f"[+] Backup created at: {backup_path}")
 
-    with open(db_path, "r") as f:
-        lines = [line.strip() for line in f if line.strip()]
+    with open(db_path, "r", encoding="utf-8") as f:
+        raw_lines = [line.strip() for line in f if line.strip()]
 
     docs = []
-    for line in lines:
+    preserved_raw_lines = []
+    for idx, line in enumerate(raw_lines, start=1):
         try:
             docs.append(json.loads(line))
-        except Exception:
-            pass
+        except json.JSONDecodeError as exc:
+            print(f"[!] Warning: preserving unparseable JSON on line {idx}: {exc}")
+            preserved_raw_lines.append(line)
 
     existing_target_keys = set()
     for d in docs:
@@ -58,10 +61,24 @@ def migrate_db(db_path, src_version=30, target_version=33):
 
     if new_docs:
         docs.extend(new_docs)
-        with open(db_path, "w") as f:
-            for d in docs:
-                f.write(json.dumps(d) + "\n")
+        target_dir = os.path.dirname(os.path.abspath(db_path))
+        fd, tmp_path = tempfile.mkstemp(prefix=".iidx_db_migrate_", dir=target_dir)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                for d in docs:
+                    f.write(json.dumps(d) + "\n")
+                for raw in preserved_raw_lines:
+                    f.write(raw + "\n")
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp_path, db_path)
+        except Exception:
+            if os.path.exists(tmp_path):
+                os.unlink(tmp_path)
+            raise
         print(f"[✓] Successfully migrated {len(new_docs)} documents to version {target_version}!")
+        if preserved_raw_lines:
+            print(f"[*] Preserved {len(preserved_raw_lines)} unparseable line(s) untouched.")
     else:
         print(f"[*] Version {target_version} documents already present in database.")
 
@@ -74,4 +91,5 @@ if __name__ == "__main__":
     db_file = sys.argv[1]
     src_v = int(sys.argv[2]) if len(sys.argv) > 2 else 30
     tgt_v = int(sys.argv[3]) if len(sys.argv) > 3 else 33
-    migrate_db(db_file, src_v, tgt_v)
+    ok = migrate_db(db_file, src_v, tgt_v)
+    sys.exit(0 if ok else 1)

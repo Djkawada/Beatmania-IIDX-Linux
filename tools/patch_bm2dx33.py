@@ -12,6 +12,7 @@ Applies essential patches to bm2dx.dll:
 import sys
 import os
 import shutil
+import tempfile
 
 def patch_bm2dx(dll_path):
     if not os.path.isfile(dll_path):
@@ -21,40 +22,53 @@ def patch_bm2dx(dll_path):
     with open(dll_path, "rb") as f:
         data = bytearray(f.read())
 
+    # Validate offsets & bytes before modifying anything
+    patches = [
+        (10190622, b"\x75\x06", b"\x90\x90", "IIDX33pc.get verification check (0x1809b8b1e)"),
+        (10238845, b"\x75\x06", b"\x90\x90", "IIDX33music.getrank verification check (0x1809c477d)"),
+    ]
+
+    to_apply = []
+    for offset, expected, replacement, label in patches:
+        if offset + len(expected) > len(data):
+            print(f"[!] Error: File too small for {label} at offset {offset} (size={len(data)})")
+            return False
+        current = bytes(data[offset:offset + len(expected)])
+        if current == expected:
+            to_apply.append((offset, replacement, label))
+        elif current == replacement:
+            print(f"[*] {label} already patched.")
+        else:
+            print(f"[!] Error: Bytes mismatch for {label} at offset {offset} (found {current.hex()}, expected {expected.hex()})")
+            return False
+
+    if not to_apply:
+        print("[✓] All patches are already applied; no changes written.")
+        return True
+
     # Create backup if not already present
     backup_path = dll_path + ".bak"
     if not os.path.exists(backup_path):
         shutil.copyfile(dll_path, backup_path)
         print(f"[+] Backup created at: {backup_path}")
 
-    # Patch 1: IIDX33pc.get receiver exit check
-    # VA 0x1809b8b1e -> File Offset 0x9b7f1e (10190622)
-    # Original: 75 06 (jne +6) -> Patched: 90 90 (nop nop)
-    off1 = 10190622
-    if off1 + 2 <= len(data):
-        if data[off1:off1+2] == b"\x75\x06":
-            data[off1:off1+2] = b"\x90\x90"
-            print("[+] Patched IIDX33pc.get verification check (0x1809b8b1e -> NOP NOP)")
-        elif data[off1:off1+2] == b"\x90\x90":
-            print("[*] IIDX33pc.get verification check already patched.")
-        else:
-            print(f"[!] Warning: Offset 1 bytes mismatch ({data[off1:off1+2].hex()})")
+    for offset, replacement, label in to_apply:
+        data[offset:offset + len(replacement)] = replacement
+        print(f"[+] Patched {label} -> NOP NOP")
 
-    # Patch 2: IIDX33music.getrank receiver exit check
-    # VA 0x1809c477d -> File Offset 0x9c3b7d (10238845)
-    # Original: 75 06 (jne +6) -> Patched: 90 90 (nop nop)
-    off2 = 10238845
-    if off2 + 2 <= len(data):
-        if data[off2:off2+2] == b"\x75\x06":
-            data[off2:off2+2] = b"\x90\x90"
-            print("[+] Patched IIDX33music.getrank verification check (0x1809c477d -> NOP NOP)")
-        elif data[off2:off2+2] == b"\x90\x90":
-            print("[*] IIDX33music.getrank verification check already patched.")
-        else:
-            print(f"[!] Warning: Offset 2 bytes mismatch ({data[off2:off2+2].hex()})")
-
-    with open(dll_path, "wb") as f:
-        f.write(data)
+    # Atomic write in the same directory
+    target_dir = os.path.dirname(os.path.abspath(dll_path))
+    fd, tmp_path = tempfile.mkstemp(prefix=".bm2dx_patch_", dir=target_dir)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, dll_path)
+    except Exception:
+        if os.path.exists(tmp_path):
+            os.unlink(tmp_path)
+        raise
 
     print("[✓] All patches successfully applied to bm2dx.dll!")
     return True
@@ -63,4 +77,5 @@ if __name__ == "__main__":
     if len(sys.argv) < 2:
         print(f"Usage: {sys.argv[0]} <path_to_bm2dx.dll>")
         sys.exit(1)
-    patch_bm2dx(sys.argv[1])
+    ok = patch_bm2dx(sys.argv[1])
+    sys.exit(0 if ok else 1)

@@ -20,7 +20,7 @@ struct Args {
     buffer: u32,
 
     /// Keep audio stream active to lock PipeWire / ALSA sample rate
-    #[arg(short, long, default_value_t = true)]
+    #[arg(short, long, default_value_t = true, action = clap::ArgAction::Set)]
     lock_pipewire: bool,
 }
 
@@ -31,14 +31,18 @@ fn main() -> Result<()> {
     println!("\x1b[1;35m      BEATMANIA IIDX NATIVE RUST SOUND BRIDGE       \x1b[0m");
     println!("\x1b[1;36m====================================================\x1b[0m");
 
-    // 1. Force PipeWire quantum / rate via pw-metadata if available
-    println!("\x1b[32m[+] Setting PipeWire audio rate to {}Hz (Quantum: {} samples)...\x1b[0m", args.rate, args.buffer);
-    let _ = Command::new("pw-metadata")
-        .args(["-n", "settings", "0", "clock.force-rate", &args.rate.to_string()])
-        .status();
-    let _ = Command::new("pw-metadata")
-        .args(["-n", "settings", "0", "clock.force-quantum", &args.buffer.to_string()])
-        .status();
+    // 1. Force PipeWire quantum / rate via pw-metadata if requested
+    if args.lock_pipewire {
+        println!("\x1b[32m[+] Setting PipeWire audio rate to {}Hz (Quantum: {} samples)...\x1b[0m", args.rate, args.buffer);
+        let _ = Command::new("pw-metadata")
+            .args(["-n", "settings", "0", "clock.force-rate", &args.rate.to_string()])
+            .status();
+        let _ = Command::new("pw-metadata")
+            .args(["-n", "settings", "0", "clock.force-quantum", &args.buffer.to_string()])
+            .status();
+    } else {
+        println!("\x1b[33m[*] Skipping PipeWire rate/quantum lock (--lock-pipewire=false)\x1b[0m");
+    }
 
     // 2. Query CPAL audio devices
     let host = cpal::default_host();
@@ -105,16 +109,20 @@ fn main() -> Result<()> {
     println!("\x1b[1;32m[+] Audio Bridge active & locked at {}Hz! Low-latency sound ready for IIDX.\x1b[0m", args.rate);
 
     // 5. Graceful shutdown handler
+    let lock_pipewire = args.lock_pipewire;
     let running = Arc::new(AtomicBool::new(true));
     let r = running.clone();
     ctrlc::set_handler(move || {
-        println!("\n\x1b[33m[*] Sound bridge shutting down... resetting PipeWire rate & quantum locks.\x1b[0m");
-        let _ = Command::new("pw-metadata")
-            .args(["-n", "settings", "0", "clock.force-rate", "0"])
-            .status();
-        let _ = Command::new("pw-metadata")
-            .args(["-n", "settings", "0", "clock.force-quantum", "0"])
-            .status();
+        println!("\n\x1b[33m[*] Sound bridge shutting down...\x1b[0m");
+        if lock_pipewire {
+            println!("\x1b[33m[*] Resetting PipeWire rate & quantum locks.\x1b[0m");
+            let _ = Command::new("pw-metadata")
+                .args(["-n", "settings", "0", "clock.force-rate", "0"])
+                .status();
+            let _ = Command::new("pw-metadata")
+                .args(["-n", "settings", "0", "clock.force-quantum", "0"])
+                .status();
+        }
         r.store(false, Ordering::SeqCst);
     })?;
 

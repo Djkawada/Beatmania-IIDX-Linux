@@ -16,8 +16,8 @@ struct Args {
     #[arg(short, long, default_value_t = 8084)]
     target_port: u16,
 
-    /// Listen IP address (default: 0.0.0.0)
-    #[arg(short = 'H', long, default_value = "0.0.0.0")]
+    /// Listen IP address (default: 127.0.0.1)
+    #[arg(short = 'H', long, default_value = "127.0.0.1")]
     host: String,
 }
 
@@ -193,7 +193,6 @@ fn handle_client(mut client_stream: TcpStream, target_port: u16, listen_port: u1
     let target_url2 = format!("http://localhost:{}/", target_port).into_bytes();
     let target_url2_n = format!("http://localhost:{}", target_port).into_bytes();
     let listen_url_slash = format!("http://127.0.0.1:{}/", listen_port).into_bytes();
-    let listen_url = format!("http://127.0.0.1:{}", listen_port).into_bytes();
 
     replace_subslice(&mut body_vec, &target_url1, &listen_url_slash);
     replace_subslice(&mut body_vec, &target_url1_n, &listen_url_slash);
@@ -275,18 +274,28 @@ fn handle_client(mut client_stream: TcpStream, target_port: u16, listen_port: u1
     println!("[XRPC] {} -> {} ({} bytes)", first_line, first_resp_line, body_vec.len());
 
     let mut new_resp_headers = Vec::new();
+    let mut has_content_length = false;
+    let mut has_x_compress = false;
     for line in resp_header_str.lines() {
         let line_lower = line.to_lowercase();
         if line_lower.starts_with("content-length:") {
             new_resp_headers.push(format!("Content-Length: {}", body_vec.len()));
+            has_content_length = true;
         } else if line_lower.starts_with("x-compress:") {
             new_resp_headers.push("X-Compress: none".to_string());
+            has_x_compress = true;
         } else if line_lower.starts_with("transfer-encoding:") {
             // Drop chunked encoding since we send full content-length
             continue;
         } else {
             new_resp_headers.push(line.to_string());
         }
+    }
+    if !has_content_length {
+        new_resp_headers.push(format!("Content-Length: {}", body_vec.len()));
+    }
+    if !has_x_compress {
+        new_resp_headers.push("X-Compress: none".to_string());
     }
 
     let mut final_resp = new_resp_headers.join("\r\n").into_bytes();

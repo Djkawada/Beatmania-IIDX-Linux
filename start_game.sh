@@ -42,7 +42,7 @@ if [ "$WASAPI_MODE" = "exclusive" ]; then
 fi
 
 cd "$GAME_DIR"
-echo "[+] Launching Beatmania IIDX with GE-Proton10-34..."
+echo "[+] Launching Beatmania IIDX ($WINE_BIN)..."
 "$WINE_BIN" "$SPICE_EXE" \
     -cmdoverride \
     -url "$NETWORK_URL" \

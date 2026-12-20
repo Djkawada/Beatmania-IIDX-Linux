@@ -45,10 +45,14 @@ WINE_BINS=(
     "$(which wineserver || true)"
 )
 
+SETCAP_FAILED=0
 for bin in "${WINE_BINS[@]}"; do
     if [ -n "$bin" ] && [ -f "$bin" ]; then
         echo -e "    -> Setting cap_net_raw on $bin"
-        sudo setcap cap_net_raw+epi "$bin" 2>/dev/null || true
+        if ! sudo setcap cap_net_raw+epi "$bin"; then
+            echo -e "${YELLOW}[!] Warning: failed to set cap_net_raw on $bin${NC}"
+            SETCAP_FAILED=1
+        fi
     fi
 done
 
@@ -56,11 +60,18 @@ if [ -d "/usr/lib/wine/x86_64-unix" ]; then
     for bin in /usr/lib/wine/x86_64-unix/wine /usr/lib/wine/x86_64-unix/wine-preloader; do
         if [ -f "$bin" ]; then
             echo -e "    -> Setting cap_net_raw on $bin"
-            sudo setcap cap_net_raw+epi "$bin" 2>/dev/null || true
+            if ! sudo setcap cap_net_raw+epi "$bin"; then
+                echo -e "${YELLOW}[!] Warning: failed to set cap_net_raw on $bin${NC}"
+                SETCAP_FAILED=1
+            fi
         fi
     done
 fi
-echo -e "${GREEN}[+] Network capabilities successfully applied.${NC}"
+if [ "$SETCAP_FAILED" -eq 0 ]; then
+    echo -e "${GREEN}[+] Network capabilities successfully applied.${NC}"
+else
+    echo -e "${YELLOW}[!] Some network capabilities could not be applied; check warnings above.${NC}"
+fi
 
 # 3. Build the Rust PipeWire Audio Bridge
 echo -e "\n${YELLOW}[3/4] Building Rust PipeWire Audio Bridge (iidx-sound-bridge)...${NC}"
@@ -89,7 +100,7 @@ cat <<EOF > "$HOME/.local/share/applications/beatmania-iidx.desktop"
 Name=Beatmania IIDX
 GenericName=Arcade Rhythm Game
 Comment=Beatmania IIDX (Linux Arcade Runner with PipeWire 48kHz Audio & e-Amusement)
-Exec=$SCRIPT_DIR/launch.sh
+Exec="$SCRIPT_DIR/launch.sh"
 Path=$SCRIPT_DIR
 Icon=$HOME/.local/share/icons/beatmania-iidx.jpg
 Terminal=false

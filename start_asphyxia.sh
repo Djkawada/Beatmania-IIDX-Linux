@@ -40,11 +40,11 @@ fi
 if ! curl -s "http://127.0.0.1:$ASPHYXIA_PORT/" >/dev/null 2>&1; then
     echo "[+] Booting Native Asphyxia Core on port $ASPHYXIA_PORT..."
     cd "$GAME_DIR"
-    chmod +x ./asphyxia-core 2>/dev/null || true
+    chmod +x "$ASPHYXIA_EXE" 2>/dev/null || true
     if [[ "$ASPHYXIA_EXE" == *.exe ]]; then
-        setsid "$WINE_BIN" "$ASPHYXIA_EXE" -p "$ASPHYXIA_PORT" -b 0.0.0.0 -pa 127.0.0.1 --dev > "$SCRIPT_DIR/asphyxia.log" 2>&1 &
+        setsid "$WINE_BIN" "$ASPHYXIA_EXE" -p "$ASPHYXIA_PORT" -b 127.0.0.1 -pa 127.0.0.1 --dev > "$SCRIPT_DIR/asphyxia.log" 2>&1 &
     else
-        setsid ./asphyxia-core -p "$ASPHYXIA_PORT" -b 0.0.0.0 -pa 127.0.0.1 --dev > "$SCRIPT_DIR/asphyxia.log" 2>&1 &
+        setsid "$ASPHYXIA_EXE" -p "$ASPHYXIA_PORT" -b 127.0.0.1 -pa 127.0.0.1 --dev > "$SCRIPT_DIR/asphyxia.log" 2>&1 &
     fi
     ASPHYXIA_PID=$!
     sleep 1
